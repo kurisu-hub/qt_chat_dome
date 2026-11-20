@@ -18,11 +18,14 @@ public:
     MsgHandler();
     QString actor;
     std::unique_ptr<QSaveFile> m_fUploadFile;
+    quint64 m_uploadId = 0;
     qint64 m_iUploadFileSize = 0;
     qint64 m_iUploadReceivedSize = 0;
     QElapsedTimer m_uploadActivity;
     void expireUpload();
     QFile m_fDownloadFile;
+    quint64 m_downloadId = 0;
+    qint64 m_downloadRemaining = 0;
     PDU *pdu = nullptr;
     PDU *regist();
     PDU *findUser();
@@ -41,6 +44,7 @@ public:
     PDU*uploadFileData();
     PDU*downloadFile();
     PDU*downloadFileData();
+    void cancelFileTransfer(quint64 id);
     PDU*shareFile();
     PDU*shareFileAgree();
 };

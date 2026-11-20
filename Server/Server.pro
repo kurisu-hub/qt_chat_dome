@@ -30,6 +30,7 @@ SOURCES += \
 
 HEADERS += \
     ../Shared/chatprotocol.h \
+    ../Shared/filetransferprotocol.h \
     security.h \
     passwordhash.h \
     captchacode.h \

@@ -26,11 +26,7 @@ public:
     void flushFile();
     void delFile();
     void renameFile();
-    void uploadFileInit();
     ResHandler();
-    void downfile();
-    void downloadFileData();
-    void downloadFileFinish();
     void shareFileResend();
     void shareFileAgree();
     void friendPresenceSnapshot();

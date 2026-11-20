@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QListWidget>
+#include <QTimer>
 #include <QWidget>
 
 namespace Ui {
@@ -23,21 +24,14 @@ public:
     //当前浏览的路径
     QString m_strCurPath;
     QList<FileInfo*>m_pFileList;
-    QString m_strUploadPath;
-    QFile m_fUploadfile;
-    bool m_uploadPending = false;
-    QSaveFile m_fDownloadfile;
-    bool m_downloadPending = false;
-    void cancelDownload();
     ShareFile *m_pShareFile;
     explicit File(QWidget *parent = nullptr);
     ~File();
     void updateFileList(QList<FileInfo*> pFileList);
     void flushFile_LW(QList<FileInfo*>pFileList);
     void flushFile();
-    void UploadFile();
-    void pumpUpload();
-    void cancelUpload();
+    void handleTransferResponse(const PDU &frame);
+    QString interruptTransfers();
     void initFileList();
 private slots:
     void on_mkDir_PB_clicked();
@@ -60,6 +54,28 @@ private slots:
     void on_share_PB_clicked();
 
 private:
+    enum class TransferStage { Idle, Starting, Transferring, AwaitingCommit };
+    struct Transfer {
+        TransferStage stage = TransferStage::Idle;
+        quint64 id = 0;
+        qint64 total = 0;
+        qint64 bytes = 0;
+        QTimer timeout;
+    };
+
+    void pumpUpload();
+    void requestDownloadChunk();
+    void handleUploadResponse(const PDU &frame);
+    void handleDownloadResponse(const PDU &frame);
+    void finishUpload(const QString &status, bool success = false);
+    void finishDownload(const QString &status, bool success = false);
+    void cancelRemoteTransfer(quint64 id);
+
+    quint64 m_lastTransferId = 0;
+    Transfer m_upload;
+    Transfer m_download;
+    QFile m_uploadFile;
+    QSaveFile m_downloadFile;
     Ui::File *ui;
 };
 

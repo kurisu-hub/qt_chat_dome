@@ -97,6 +97,9 @@ PDU *MyTcpSocket::handleMsg(PDU *pdu)
     case ENUM_MSG_TYPE_UPLOAD_FILE_DATA_REQUEST: return m_pmh->uploadFileData();
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_REQUEST: return m_pmh->downloadFile();
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_REQUEST: return m_pmh->downloadFileData();
+    case FileTransferProtocol::Cancel:
+        m_pmh->cancelFileTransfer(FileTransferProtocol::id(*pdu));
+        return nullptr;
     case ENUM_MSG_TYPE_SHARE_FILE_REQUEST: return m_pmh->shareFile();
     case ENUM_MSG_TYPE_SHARE_FILE_RESPOND: return m_pmh->shareFileAgree();
     case ENUM_MSG_TYPE_HEARTBEAT_REQUEST: {
@@ -133,6 +136,7 @@ void MyTcpSocket::recvMsg()
             if (size == 0) {
                 PDU completion = {}; completion.uiTotalLen = sizeof(PDU);
                 completion.uiType = ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND; completion.caData[0] = 1;
+                FileTransferProtocol::setId(completion, FileTransferProtocol::id(*request));
                 sendMsg(&completion);
             }
         }

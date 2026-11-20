@@ -29,6 +29,7 @@ SOURCES += \
 
 HEADERS += \
     ../Shared/chatprotocol.h \
+    ../Shared/filetransferprotocol.h \
     chat.h \
     client.h \
     file.h \

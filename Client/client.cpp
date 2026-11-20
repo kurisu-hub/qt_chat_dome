@@ -17,6 +17,7 @@ Client::Client(QWidget *parent)
 {
     m_prh=new ResHandler();
     ui->setupUi(this);
+    ui->transferNotice->hide();
     loadConfig();
     //调用函数来获取端口号和IP地址
     socket.setReadBufferSize(1024 * 1024);
@@ -37,7 +38,11 @@ Client::Client(QWidget *parent)
         if (m_authenticated) {
             m_authenticated = false;
             Index::getInstance().getFriend()->chatDisconnected();
-            Index::getInstance().getFile()->m_pShareFile->hide();
+            auto *file = Index::getInstance().getFile();
+            const QString notice = file->interruptTransfers();
+            ui->transferNotice->setText(notice);
+            ui->transferNotice->setVisible(!notice.isEmpty());
+            file->m_pShareFile->hide();
             Index::getInstance().hide();
             show();
         }
@@ -201,35 +206,13 @@ void Client::handleMsg(PDU *pdu)
         m_prh->renameFile();
         break;
     }
-    case ENUM_MSG_TYPE_UPLOAD_FILE_INIT_RESPOND:{
-        m_prh->uploadFileInit();
-        break;
-    }
-    case ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND:{
-        if (pdu->caData[0]) Index::getInstance().getFile()->flushFile();
-        else {
-            Index::getInstance().getFile()->cancelUpload();
-            QMessageBox::information(&Index::getInstance(), "提示", "上传失败，文件未保存");
-        }
-        break;
-    }
+    case ENUM_MSG_TYPE_UPLOAD_FILE_INIT_RESPOND:
+    case ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND:
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND:
-    {
-        m_prh->downfile();
-        break;
-    }
-
-
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_RESPOND:
-    {
-        m_prh->downloadFileData();
-        break;
-    }
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_FINISH_RESPOND:
-    {
-        m_prh->downloadFileFinish();
+        Index::getInstance().getFile()->handleTransferResponse(*pdu);
         break;
-    }
     case ENUM_MSG_TYPE_SHARE_FILE_REQUEST:
     {
         m_prh->shareFileResend();
@@ -301,6 +284,8 @@ bool Client::sendMsg(PDU *pdu)
 
 void Client::showConnect()
 {
+    // 文件块请求和聊天共用连接，尽快发出下载请求等小包，避免逐块等待被放大。
+    socket.setSocketOption(QAbstractSocket::LowDelayOption, 1);
     qDebug()<<"连接服务器成功";
 }
 

@@ -215,6 +215,60 @@ private slots:
         QVERIFY(!h.m_fUploadFile);
         QCOMPARE(readFile(alice + "/data"), QByteArray("original"));
     }
+    void fileTransferIdsAndDownloadChunks()
+    {
+        constexpr quint64 activeId = 42;
+        constexpr quint64 staleId = 41;
+        const QString path = alice + "/sized";
+        const QByteArray content(FileTransferProtocol::ChunkSize + 17, 'x');
+        QVERIFY(writeFile(path, content));
+        MsgHandler h;
+        h.actor = "alice";
+
+        auto init = packet(ENUM_MSG_TYPE_UPLOAD_FILE_INIT_REQUEST, textBody(alice));
+        Security::putField(init->caData, "sized");
+        const qint64 uploadSize = 6;
+        memcpy(init->caData + 32, &uploadSize, sizeof(uploadSize));
+        FileTransferProtocol::setId(*init, activeId);
+        auto reply = call(h, init, &MsgHandler::uploadFileInit);
+        QVERIFY(succeeded(reply));
+        QCOMPARE(FileTransferProtocol::id(*reply), activeId);
+        auto data = packet(ENUM_MSG_TYPE_UPLOAD_FILE_DATA_REQUEST, "abc");
+        FileTransferProtocol::setId(*data, staleId);
+        reply = call(h, data, &MsgHandler::uploadFileData);
+        QVERIFY(!succeeded(reply));
+        QCOMPARE(FileTransferProtocol::id(*reply), staleId);
+        FileTransferProtocol::setId(*data, activeId);
+        QVERIFY(!call(h, data, &MsgHandler::uploadFileData));
+        h.cancelFileTransfer(staleId);
+        QVERIFY(h.m_fUploadFile);
+        h.cancelFileTransfer(activeId);
+        QVERIFY(!h.m_fUploadFile);
+        QCOMPARE(readFile(path), content);
+
+        auto get = packet(ENUM_MSG_TYPE_DOWNLOAD_FILE_REQUEST, textBody(path));
+        FileTransferProtocol::setId(*get, activeId);
+        reply = call(h, get, &MsgHandler::downloadFile);
+        QVERIFY(succeeded(reply));
+        QCOMPARE(FileTransferProtocol::id(*reply), activeId);
+        QCOMPARE(FileTransferProtocol::downloadSize(*reply), qint64(content.size()));
+        auto next = packet(ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_REQUEST);
+        FileTransferProtocol::setId(*next, staleId);
+        QVERIFY(!succeeded(call(h, next, &MsgHandler::downloadFileData)));
+        FileTransferProtocol::setId(*next, activeId);
+        for (const int count : {FileTransferProtocol::ChunkSize, 17}) {
+            reply = call(h, next, &MsgHandler::downloadFileData);
+            QCOMPARE(reply->uiType, uint(ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_RESPOND));
+            QCOMPARE(reply->uiMsgLen, uint(count));
+            QCOMPARE(FileTransferProtocol::id(*reply), activeId);
+            QCOMPARE(QByteArray(reply->caMsg, reply->uiMsgLen), QByteArray(count, 'x'));
+        }
+        reply = call(h, next, &MsgHandler::downloadFileData);
+        QCOMPARE(reply->uiType, uint(ENUM_MSG_TYPE_DOWNLOAD_FILE_FINISH_RESPOND));
+        QVERIFY(succeeded(reply));
+        QVERIFY(!h.m_fDownloadFile.isOpen());
+    }
+
     void uploadLimitsAndIsolation()
     {
         MsgHandler h; h.actor = "alice";

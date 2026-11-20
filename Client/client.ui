@@ -153,6 +153,11 @@
      </item>
     </layout>
    </item>
+   <item>
+    <widget class="QLabel" name="transferNotice">
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
   </layout>
  </widget>
  <resources/>

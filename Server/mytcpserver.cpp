@@ -15,6 +15,8 @@ void MyTcpServer::incomingConnection(qintptr handle)
     MyTcpSocket *socket = new MyTcpSocket;
     socket->setParent(this);
     if (!socket->setSocketDescriptor(handle)) { socket->deleteLater(); return; }
+    // 下载按块应答，短尾包和聊天回执都需要及时发出。
+    socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
     m_tcpSocketList.append(socket);
 }
 void MyTcpServer::removeSocket(MyTcpSocket *socket)

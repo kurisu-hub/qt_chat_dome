@@ -2,12 +2,13 @@
 #define SECURITY_H
 
 #include "protocol.h"
+#include "../Shared/filetransferprotocol.h"
 #include <QString>
 #include <QByteArray>
 
 namespace Security {
 constexpr uint MaxFrame = 1024 * 1024;
-constexpr qint64 MaxFileSize = 1024LL * 1024 * 1024;
+constexpr qint64 MaxFileSize = FileTransferProtocol::UploadLimit;
 bool validHeader(uint total, uint payload);
 bool validRequest(const PDU *pdu);
 bool validName(const QString &name);

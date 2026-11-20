@@ -233,70 +233,9 @@ void ResHandler::renameFile()
     }
 }
 
-void ResHandler::uploadFileInit()
-{
-    const bool ret = pdu->caData[0] != 0;
-    qDebug()<<"ret"<<ret;
-    if(ret){
-        Index::getInstance().getFile()->UploadFile();
-
-    }
-    else{
-        Index::getInstance().getFile()->cancelUpload();
-        QMessageBox::information(&Index::getInstance(),"提示","文件上传失败");
-    }
-}
-
 ResHandler::ResHandler()
 {
 
-}
-
-void ResHandler::downfile()
-{
-    File *file = Index::getInstance().getFile();
-    if (!file->m_downloadPending || !file->m_fDownloadfile.isOpen()) return;
-    if (pdu->caData[0] == 0) {
-        file->cancelDownload();
-        QMessageBox::information(&Index::getInstance(), "提示", "下载失败");
-        return;
-    }
-    QMessageBox::information(&Index::getInstance(), "提示", "开始下载");
-    if (!file->m_downloadPending) return; // disconnect during the dialog
-    PDU *request = mkPDU();
-    request->uiType = ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_REQUEST;
-    Client::getInstance().sendMsg(request);
-}
-
-void ResHandler::downloadFileData()
-{
-    File *file = Index::getInstance().getFile();
-    if (!file->m_downloadPending || !file->m_fDownloadfile.isOpen()) return;
-    if (file->m_fDownloadfile.write(pdu->caMsg, pdu->uiMsgLen) != qint64(pdu->uiMsgLen)) {
-        const QString error = file->m_fDownloadfile.errorString();
-        file->cancelDownload();
-        QMessageBox::information(&Index::getInstance(), "提示", QString("下载写入失败：%1").arg(error));
-        return;
-    }
-    PDU *request = mkPDU();
-    request->uiType = ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_REQUEST;
-    Client::getInstance().sendMsg(request);
-}
-
-void ResHandler::downloadFileFinish()
-{
-    File *file = Index::getInstance().getFile();
-    if (!file->m_downloadPending || !file->m_fDownloadfile.isOpen()) return;
-    if (pdu->caData[0] == 0) {
-        file->cancelDownload();
-        QMessageBox::information(&Index::getInstance(), "提示", "下载失败");
-        return;
-    }
-    const bool saved = file->m_fDownloadfile.commit();
-    const QString error = file->m_fDownloadfile.errorString();
-    file->m_downloadPending = false;
-    QMessageBox::information(&Index::getInstance(), "提示",
-        saved ? QString("下载完成") : QString("下载保存失败：%1").arg(error));
 }
 
 void ResHandler::shareFileResend()

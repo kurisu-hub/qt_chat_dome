@@ -91,6 +91,8 @@ bool Security::validRequest(const PDU *p)
     case ENUM_MSG_TYPE_HEARTBEAT_REQUEST:
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_REQUEST:
         return p->uiMsgLen == 0;
+    case FileTransferProtocol::Cancel:
+        return p->uiMsgLen == 0 && FileTransferProtocol::id(*p) != 0;
     case ENUM_MSG_TYPE_REGIST_REQUEST:
     case ENUM_MSG_TYPE_LOGIN_REQUEST:
         return p->uiMsgLen == 0 && name(p->caData) && text(p->caData + 32, 32);
@@ -124,7 +126,7 @@ bool Security::validRequest(const PDU *p)
     case ENUM_MSG_TYPE_DOWNLOAD_FILE_REQUEST:
         return bodyText(p);
     case ENUM_MSG_TYPE_UPLOAD_FILE_DATA_REQUEST:
-        return p->uiMsgLen > 0 && p->uiMsgLen <= 64 * 1024;
+        return p->uiMsgLen > 0 && p->uiMsgLen <= FileTransferProtocol::ChunkSize;
     case ENUM_MSG_TYPE_RENAME_FILE_REQUEST: {
         if (!p->uiMsgLen) return text(p->caData, 32) && text(p->caData + 32, 32);
         if (!text(p->caMsg, p->uiMsgLen)) return false;

@@ -14,6 +14,12 @@ PDU *response(uint type, bool ok)
     PDU *p = mkPDU(); p->uiType = type;
     memcpy(p->caData, &ok, sizeof(ok)); return p;
 }
+PDU *transferResponse(const PDU &request, uint type, bool ok)
+{
+    PDU *reply = response(type, ok);
+    FileTransferProtocol::setId(*reply, FileTransferProtocol::id(request));
+    return reply;
+}
 PDU *numberResponse(uint type, int result)
 {
     PDU *p = mkPDU(); p->uiType = type;
@@ -209,46 +215,79 @@ PDU *MsgHandler::uploadFileInit()
     if (ok) {
         m_fUploadFile.reset(new QSaveFile(path)); m_fUploadFile->setDirectWriteFallback(false);
         ok = m_fUploadFile->open(QIODevice::WriteOnly);
+        m_uploadId = FileTransferProtocol::id(*pdu);
         m_iUploadFileSize = size; m_iUploadReceivedSize = 0;
         m_uploadActivity.start();
     }
     if (!ok) m_fUploadFile.reset();
     if (ok && size == 0) { ok = m_fUploadFile->commit(); m_fUploadFile.reset(); }
-    return response(ENUM_MSG_TYPE_UPLOAD_FILE_INIT_RESPOND, ok);
+    return transferResponse(*pdu, ENUM_MSG_TYPE_UPLOAD_FILE_INIT_RESPOND, ok);
 }
 PDU *MsgHandler::uploadFileData()
 {
     expireUpload();
-    if (!m_fUploadFile || qint64(pdu->uiMsgLen) > m_iUploadFileSize - m_iUploadReceivedSize) {
-        m_fUploadFile.reset(); return response(ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND, false);
+    if (!m_fUploadFile || m_uploadId != FileTransferProtocol::id(*pdu)) {
+        return transferResponse(*pdu, ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND, false);
     }
-    if (m_fUploadFile->write(pdu->caMsg, pdu->uiMsgLen) != pdu->uiMsgLen) {
-        m_fUploadFile.reset(); return response(ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND, false);
+    if (qint64(pdu->uiMsgLen) > m_iUploadFileSize - m_iUploadReceivedSize
+            || m_fUploadFile->write(pdu->caMsg, pdu->uiMsgLen) != pdu->uiMsgLen) {
+        m_fUploadFile.reset();
+        return transferResponse(*pdu, ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND, false);
     }
     m_iUploadReceivedSize += pdu->uiMsgLen;
     m_uploadActivity.start();
     if (m_iUploadReceivedSize < m_iUploadFileSize) return nullptr;
     const bool ok = !pathFor(actor, m_fUploadFile->fileName(), false).isEmpty() && m_fUploadFile->commit();
-    m_fUploadFile.reset(); return response(ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND, ok);
+    m_fUploadFile.reset();
+    return transferResponse(*pdu, ENUM_MSG_TYPE_UPLOAD_FILE_DATA_RESPOND, ok);
 }
 PDU *MsgHandler::downloadFile()
 {
     const QString path = pathFor(actor, body(pdu), false);
     m_fDownloadFile.close();
-    bool ok = !path.isEmpty() && QFileInfo(path).isFile();
-    if (ok) { m_fDownloadFile.setFileName(path); ok = m_fDownloadFile.open(QIODevice::ReadOnly); }
-    return response(ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, ok);
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, false);
+    m_fDownloadFile.setFileName(path);
+    if (!m_fDownloadFile.open(QIODevice::ReadOnly))
+        return transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, false);
+
+    m_downloadId = FileTransferProtocol::id(*pdu);
+    m_downloadRemaining = m_fDownloadFile.size();
+    if (m_downloadRemaining < 0) {
+        m_fDownloadFile.close();
+        return transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, false);
+    }
+    PDU *reply = transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, true);
+    FileTransferProtocol::setDownloadSize(*reply, m_downloadRemaining);
+    return reply;
 }
 PDU *MsgHandler::downloadFileData()
 {
-    if (!m_fDownloadFile.isOpen()) return response(ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, false);
-    const QByteArray bytes = m_fDownloadFile.read(4096);
-    if (bytes.isEmpty()) {
-        const bool ok = m_fDownloadFile.error() == QFile::NoError; m_fDownloadFile.close();
-        return response(ok ? ENUM_MSG_TYPE_DOWNLOAD_FILE_FINISH_RESPOND : ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, ok);
+    if (!m_fDownloadFile.isOpen() || m_downloadId != FileTransferProtocol::id(*pdu))
+        return transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, false);
+    if (m_downloadRemaining == 0) {
+        m_fDownloadFile.close();
+        return transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_FINISH_RESPOND, true);
     }
-    PDU *reply = mkPDU(bytes.size()); reply->uiType = ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_RESPOND;
-    memcpy(reply->caMsg, bytes.constData(), bytes.size()); return reply;
+    // 以初始化时的大小为准，源文件被截短时返回失败，避免客户端提交不完整的文件。
+    const qint64 count = qMin(qint64(FileTransferProtocol::ChunkSize), m_downloadRemaining);
+    const QByteArray bytes = m_fDownloadFile.read(count);
+    if (bytes.size() != count) {
+        m_fDownloadFile.close();
+        return transferResponse(*pdu, ENUM_MSG_TYPE_DOWNLOAD_FILE_RESPOND, false);
+    }
+    m_downloadRemaining -= count;
+    PDU *reply = mkPDU(bytes.size());
+    reply->uiType = ENUM_MSG_TYPE_DOWNLOAD_FILE_DATA_RESPOND;
+    FileTransferProtocol::setId(*reply, m_downloadId);
+    memcpy(reply->caMsg, bytes.constData(), bytes.size());
+    return reply;
+}
+
+void MsgHandler::cancelFileTransfer(quint64 id)
+{
+    if (id == m_uploadId) m_fUploadFile.reset();
+    if (id == m_downloadId) m_fDownloadFile.close();
 }
 PDU *MsgHandler::shareFile()
 {
